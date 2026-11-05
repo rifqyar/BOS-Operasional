@@ -63,7 +63,7 @@ class BehandleController extends Controller
 
             return response()->json([
                 'data' => $view,
-            ]);
+            ], 200);
         } catch (Exception $e) {
             return response()->json([
                 'message' => $e->getMessage() ?? 'Terjadi kesalahan saat mencari data Container.',
@@ -234,7 +234,7 @@ class BehandleController extends Controller
                 'status'  => 'success',
                 'message' => $response['message'] ?? 'Data Container berhasil diproses behandle in',
                 'cont'    => $response['cont'] ?? '',
-            ]);
+            ], 200);
         } catch (Exception $e) {
             $errorCode = ($e->getCode() === 404) ? 404 : 500;
 

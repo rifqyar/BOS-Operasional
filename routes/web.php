@@ -53,21 +53,11 @@ Route::middleware(['auth', 'verified'])->group(function () {
 
     /** Hold */
     Route::get('/hold', Dashboard::class)->name('hold');
-
-    Route::post('/hold/search', [HoldController::class, 'search'])
-        ->name('hold.search');
-
-    Route::post('/hold/detail', [HoldController::class, 'detail'])
-        ->name('hold.detail');
-
-    Route::get('/hold/data', [HoldController::class, 'indexData'])
-        ->name('hold.data');
-
-    Route::post('/hold/store', [HoldController::class, 'store'])
-        ->name('hold.store');
-
-    Route::post('/hold/release', [HoldController::class, 'release'])
-        ->name('hold.release');
+    Route::post('/hold/search', [HoldController::class, 'search'])->name('hold.search');
+    Route::post('/hold/detail', [HoldController::class, 'detail'])->name('hold.detail');
+    Route::get('/hold/data', [HoldController::class, 'indexData'])->name('hold.data');
+    Route::post('/hold/store', [HoldController::class, 'store'])->name('hold.store');
+    Route::post('/hold/release', [HoldController::class, 'release'])->name('hold.release');
 
 
     /** Marshalling CIC */

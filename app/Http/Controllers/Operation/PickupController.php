@@ -56,7 +56,7 @@ class PickupController extends Controller
 
             return response()->json([
                 'data' => $view,
-            ]);
+            ], 200);
         } catch (Throwable) {
             return response()->json([
                 'message' => 'Terjadi kesalahan saat mencari data SPK.',
@@ -152,8 +152,11 @@ class PickupController extends Controller
         $cont   = $validated['no_container'];
         $plat   = $validated['no_truck'] ?? null;
 
-        DB::connection('prod')->beginTransaction();
-        DB::connection('prod_new')->beginTransaction();
+        $dbLegacy = DB::connection('prod');
+        $dbNew = DB::connection('prod_new');
+
+        $dbLegacy->beginTransaction();
+        $dbNew->beginTransaction();
         try {
             $datacont = $this->services->getDetailCont($cont, $plat, $no_spk);
 
@@ -165,7 +168,7 @@ class PickupController extends Controller
 
             // a. INSERT TO t_op_pickup (Oracle)
             $user = Auth::user()?->username ?? Auth::user()?->user_name ?? 'SYSTEM';
-            DB::connection('prod_new')->table('t_op_pickup')->insert([
+            $dbNew->table('t_op_pickup')->insert([
                 'OPERATOR' => $user,
                 'NO_SPK'   => $no_spk,
                 'NO_CONT'  => $cont,
@@ -176,7 +179,7 @@ class PickupController extends Controller
             // b. UPDATE t_spk_cont (MySQL prod)
             $contUpdated = 0;
             if (!empty($datacont->ID)) {
-                $contUpdated = DB::connection('prod')->table('t_spk_cont')
+                $contUpdated = $dbLegacy->table('t_spk_cont')
                     ->where('ID', $datacont->ID)
                     ->where('NO_CONT', $cont)
                     ->update([
@@ -187,7 +190,7 @@ class PickupController extends Controller
             }
 
             if ($contUpdated === 0) {
-                DB::connection('prod')->table('t_spk_cont')
+                $dbLegacy->table('t_spk_cont')
                     ->whereIn('ID', function ($q) use ($no_spk) {
                         $q->select('ID')->from('t_spk')->where('NO_SPK', $no_spk);
                     })
@@ -200,7 +203,7 @@ class PickupController extends Controller
             }
 
             // c. UPDATE t_job_slip (MySQL prod)
-            DB::connection('prod')->table('t_job_slip')
+            $dbLegacy->table('t_job_slip')
                 ->where('NO_SPK', $no_spk)
                 ->where('NO_CONT', $cont)
                 ->update([
@@ -209,7 +212,7 @@ class PickupController extends Controller
                 ]);
 
             // d. INSERT TO t_operation (Oracle)
-            DB::connection('prod_new')->table('t_operation')->insert([
+            $dbNew->table('t_operation')->insert([
                 'NO_SPK'    => $no_spk,
                 'NO_CONT'   => $cont,
                 'JNS_DOK'   => $datacont->JNS_DOK ?? null,
@@ -219,7 +222,7 @@ class PickupController extends Controller
             ]);
 
             // e. UPDATE report_behandle (Oracle)
-            $reportQuery = DB::connection('prod_new')->table('report_behandle')
+            $reportQuery = $dbNew->table('report_behandle')
                 ->where('NO_CONT', $cont)
                 ->where('RB1_NO_SPK', $no_spk);
 
@@ -230,7 +233,7 @@ class PickupController extends Controller
             $report = $reportQuery->orderBy('ID', 'desc')->first();
 
             if ($report) {
-                DB::connection('prod_new')->table('report_behandle')
+                $dbNew->table('report_behandle')
                     ->where('ID', $report->ID)
                     ->update([
                         'PRN_PICKUP' => $now,
@@ -239,20 +242,20 @@ class PickupController extends Controller
             }
 
             // f. SELECT & UPDATE STATUS SPK (MySQL prod)
-            $spkKont100 = DB::connection('prod')->table('t_spk')
+            $spkKont100 = $dbLegacy->table('t_spk')
                 ->join('t_spk_cont', 't_spk.ID', '=', 't_spk_cont.ID')
                 ->where('t_spk.NO_SPK', $no_spk)
                 ->where('t_spk_cont.STATUS_CONT', '100')
                 ->count();
 
             if ($spkKont100 === 0) {
-                DB::connection('prod')->table('t_spk')
+                $dbLegacy->table('t_spk')
                     ->where('NO_SPK', $no_spk)
                     ->update(['KD_STATUS' => '200']);
             }
 
-            DB::connection('prod')->commit();
-            DB::connection('prod_new')->commit();
+            $dbLegacy->commit();
+            $dbNew->commit();
 
             $this->logInfo('pickup', 'Berhasil Pickup Container', [
                 'no_spk'       => $no_spk,
@@ -264,10 +267,10 @@ class PickupController extends Controller
                 'status'  => 'success',
                 'message' => 'Data pickup berhasil diproses.',
                 'cont'    => $datacont,
-            ]);
+            ], 200);
         } catch (Exception $th) {
-            DB::connection('prod')->rollBack();
-            DB::connection('prod_new')->rollBack();
+            $dbLegacy->rollBack();
+            $dbNew->rollBack();
 
             $errorCode = ($th->getCode() === 404) ? 404 : 500;
 
