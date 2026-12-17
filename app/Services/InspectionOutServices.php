@@ -8,42 +8,49 @@ class InspectionOutServices
 {
     /**
      * Ambil gatepass untuk kegiatan Inspection Out.
-     * Semua pembacaan menggunakan database legacy (prod).
+     * Semua pembacaan menggunakan prod_new.
      */
-    public function getGatepass(string $noCont)
+    public function getGatepass(string $noCont): array
     {
-        return DB::connection('prod')->select(
-            "SELECT *
-             FROM t_gatepass
-             WHERE NO_CONT LIKE ?
-               AND JNS_KEGIATAN = '3'",
-            ['%' . $noCont . '%']
-        );
+        $noCont = strtoupper(trim($noCont));
+
+        return $this->normalizeRows(DB::connection('prod_new')->table('t_gatepass')
+            ->select(['ID', 'NO_CONT', 'JNS_KEGIATAN'])
+            ->whereRaw('UPPER("NO_CONT") LIKE ?', ['%'.$noCont.'%'])
+            ->where('JNS_KEGIATAN', '3')
+            ->get()
+            ->all());
     }
 
     /**
      * Ambil delivery yang belum Gate Out.
      */
-    public function getDelivery(string $noCont)
+    public function getDelivery(string $noCont): array
     {
-        return DB::connection('prod')->select(
-            "SELECT *
-             FROM t_op_delivery
-             WHERE NO_CONT LIKE ?
-               AND WK_GATEOUT IS NULL",
-            ['%' . $noCont . '%']
-        );
+        $noCont = strtoupper(trim($noCont));
+
+        return $this->normalizeRows(DB::connection('prod_new')->table('t_op_delivery')
+            ->select([
+                'ID', 'NO_CONT', 'UKR_CONT', 'NO_SEAL', 'WK_TRUCKIN',
+                'WK_CHASSIS', 'WK_INSPECT', 'WK_GATEOUT',
+            ])
+            ->whereRaw('UPPER("NO_CONT") LIKE ?', ['%'.$noCont.'%'])
+            ->whereNull('WK_GATEOUT')
+            ->orderByDesc('ID')
+            ->get()
+            ->all());
     }
 
     /**
      * Ambil referensi kondisi container.
      */
-    public function getCondition()
+    public function getCondition(): array
     {
-        return DB::connection('prod')->select(
-            "SELECT ID, KONDISI
-             FROM reff_kondisi"
-        );
+        return $this->normalizeRows(DB::connection('prod_new')->table('reff_kondisi')
+            ->select(['ID', 'KONDISI'])
+            ->orderBy('ID')
+            ->get()
+            ->all());
     }
 
     /**
@@ -51,6 +58,7 @@ class InspectionOutServices
      */
     public function getInspectionData(string $noCont): array
     {
+        $noCont = strtoupper(trim($noCont));
         $gatepass = $this->getGatepass($noCont);
 
         if (count($gatepass) === 0) {
@@ -86,7 +94,7 @@ class InspectionOutServices
             ? $exactRows[0]
             : (count($delivery) === 1 ? $delivery[0] : null);
 
-        if (!$deliveryRow) {
+        if (! $deliveryRow) {
             return [
                 'status' => 0,
                 'kode' => 1,
@@ -100,7 +108,7 @@ class InspectionOutServices
             && $deliveryRow->WK_CHASSIS !== null
             && $deliveryRow->WK_INSPECT === null;
 
-        if (!$readyForInspectionOut) {
+        if (! $readyForInspectionOut) {
             return $this->notFound($noCont);
         }
 
@@ -117,33 +125,38 @@ class InspectionOutServices
     /**
      * Validasi ulang saat submit.
      *
-     * Pembacaan dan validasi dilakukan pada prod (legacy).
+     * Pembacaan dan validasi dilakukan pada prod_new.
      */
     public function validateInspectionOut(
         string $noCont,
         string $conditionId
     ): array {
-        $gatepass = DB::connection('prod')->table('t_gatepass')
+        $noCont = strtoupper(trim($noCont));
+        $gatepass = $this->normalizeRow(DB::connection('prod_new')->table('t_gatepass')
+            ->select(['ID', 'NO_CONT', 'JNS_KEGIATAN'])
             ->where('NO_CONT', $noCont)
             ->where('JNS_KEGIATAN', '3')
             ->lockForUpdate()
-            ->first();
+            ->first());
 
-        if (!$gatepass) {
+        if (! $gatepass) {
             return [
                 'valid' => false,
                 'message' => "Gatepass kegiatan Inspection Out untuk container {$noCont} tidak ditemukan.",
             ];
         }
 
-        $deliveryRow = DB::connection('prod')->table('t_op_delivery')
+        $deliveryRow = $this->normalizeRow(DB::connection('prod_new')->table('t_op_delivery')
+            ->select([
+                'ID', 'NO_CONT', 'WK_TRUCKIN', 'WK_CHASSIS', 'WK_INSPECT', 'WK_GATEOUT',
+            ])
             ->where('NO_CONT', $noCont)
             ->whereNull('WK_GATEOUT')
             ->orderByDesc('ID')
             ->lockForUpdate()
-            ->first();
+            ->first());
 
-        if (!$deliveryRow) {
+        if (! $deliveryRow) {
             return [
                 'valid' => false,
                 'message' => "Data delivery container {$noCont} tidak ditemukan atau sudah Gate Out.",
@@ -164,12 +177,12 @@ class InspectionOutServices
         /*
          * Kondisi harus berasal dari referensi legacy.
          */
-        $condition = DB::connection('prod')
+        $condition = DB::connection('prod_new')
             ->table('reff_kondisi')
             ->where('ID', $conditionId)
             ->exists();
 
-        if (!$condition) {
+        if (! $condition) {
             return [
                 'valid' => false,
                 'message' => 'Kondisi container tidak valid.',
@@ -180,15 +193,16 @@ class InspectionOutServices
          * Mengikuti legacy cek_tspkcontst2:
          * STATUS_CONT IN (450, 800, 850, 870)
          */
-        $spkCont = DB::connection('prod')
+        $spkCont = $this->normalizeRow(DB::connection('prod_new')
             ->table('t_spk_cont')
+            ->select(['ID', 'NO_CONT', 'STATUS_CONT'])
             ->where('NO_CONT', $noCont)
-            ->whereIn('STATUS_CONT', [450, 800, 850, 870])
+            ->whereIn('STATUS_CONT', ['450', '800', '850', '870'])
             ->orderByDesc('ID')
             ->lockForUpdate()
-            ->first();
+            ->first());
 
-        if (!$spkCont) {
+        if (! $spkCont) {
             return [
                 'valid' => false,
                 'message' => "Status container {$noCont} tidak memenuhi syarat Inspection Out.",
@@ -199,13 +213,14 @@ class InspectionOutServices
          * Legacy cek_tspk2 mengambil t_spk berdasarkan ID
          * dari t_spk_cont.
          */
-        $spk = DB::connection('prod')
+        $spk = $this->normalizeRow(DB::connection('prod_new')
             ->table('t_spk')
+            ->select(['ID', 'NO_SPK'])
             ->where('ID', $spkCont->ID)
             ->lockForUpdate()
-            ->first();
+            ->first());
 
-        if (!$spk) {
+        if (! $spk) {
             return [
                 'valid' => false,
                 'message' => "Data SPK untuk container {$noCont} tidak ditemukan.",
@@ -228,5 +243,27 @@ class InspectionOutServices
             'no_cont' => $noCont,
             'message' => "WARNING ! NO CONT : {$noCont} NOT FOUND",
         ];
+    }
+
+    private function normalizeRows(array $rows): array
+    {
+        return array_map(
+            fn ($row) => $this->normalizeRow($row),
+            $rows
+        );
+    }
+
+    private function normalizeRow(?object $row): ?object
+    {
+        if ($row === null) {
+            return null;
+        }
+
+        $normalized = new \stdClass;
+        foreach ((array) $row as $column => $value) {
+            $normalized->{strtoupper($column)} = $value;
+        }
+
+        return $normalized;
     }
 }

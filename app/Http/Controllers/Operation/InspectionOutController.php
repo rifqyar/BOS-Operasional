@@ -10,6 +10,7 @@ use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Validation\ValidationException;
 use Throwable;
 
 class InspectionOutController extends Controller
@@ -24,22 +25,28 @@ class InspectionOutController extends Controller
     /**
      * Search Inspection Out.
      *
-     * Data dibaca dari database legacy (prod).
+    * Data dibaca dari prod_new.
      * Jika container memenuhi kondisi, langsung tampilkan form.
      */
     public function search(Request $request): JsonResponse
     {
-        $validated = $request->validate([
-            'search_cont' => ['required', 'string', 'max:50'],
-        ]);
-
-        $noCont = strtoupper(trim($validated['search_cont']));
+        $noCont = strtoupper(trim((string) $request->input('search_cont', '')));
 
         try {
+            $validated = $request->validate([
+                'search_cont' => ['required', 'string', 'max:50'],
+            ]);
+            $noCont = strtoupper(trim($validated['search_cont']));
+
             $result = $this->inspectionOutService
                 ->getInspectionData($noCont);
 
             if (($result['status'] ?? 0) !== 2) {
+                $this->logError('inspection-out', 'Container tidak memenuhi syarat Inspection Out.', [
+                    'no_container' => $noCont,
+                    'message' => $result['message'] ?? null,
+                ]);
+
                 return response()->json([
                     'status' => 0,
                     'kode' => 1,
@@ -53,10 +60,27 @@ class InspectionOutController extends Controller
                 ['result' => $result]
             )->render();
 
+            $this->logInfo('inspection-out', 'Pencarian Inspection Out berhasil.', [
+                'no_container' => $noCont,
+                'no_seal' => $result['no_seal'] ?? null,
+            ]);
+
             return response()->json([
                 'status' => 2,
                 'data' => $html,
             ]);
+        } catch (ValidationException $th) {
+            $this->logError('inspection-out', 'Validasi pencarian Inspection Out gagal.', [
+                'no_container' => $noCont,
+                'errors' => $th->errors(),
+            ]);
+
+            return response()->json([
+                'status' => 'info',
+                'message' => 'Nomor container belum diisi atau tidak valid.',
+                'errors' => $th->errors(),
+                'data' => null,
+            ], 422);
         } catch (Throwable $th) {
             $this->logError(
                 'inspection-out',
@@ -78,30 +102,33 @@ class InspectionOutController extends Controller
     /**
      * Store Inspection Out.
      *
-     * Validasi dan seluruh perubahan dilakukan pada MySQL prod.
+    * Validasi dan seluruh perubahan dilakukan pada prod_new.
      */
     public function store(Request $request): JsonResponse
     {
-        $validated = $request->validate([
-            'nomercont' => ['required', 'string', 'max:50'],
-            'ukuran' => ['nullable', 'string', 'max:50'],
-            'optradio' => ['required', 'in:ada,tidak ada'],
-            'noseal' => ['nullable', 'string', 'max:100'],
-            'kondisi' => ['required', 'string', 'max:50'],
-        ]);
-
-        $noCont = strtoupper(trim($validated['nomercont']));
-
-        $prod = DB::connection('prod');
+        $validated = [];
+        $noCont = strtoupper(trim((string) $request->input('nomercont', '')));
+        $prod = null;
         $transactionStarted = false;
-        $stage = 'begin_transaction';
+        $stage = 'validasi_request';
 
         try {
+            $validated = $request->validate([
+                'nomercont' => ['required', 'string', 'max:50'],
+                'ukuran' => ['nullable', 'string', 'max:50'],
+                'optradio' => ['required', 'in:ada,tidak ada'],
+                'noseal' => ['nullable', 'string', 'max:100'],
+                'kondisi' => ['required', 'integer', 'min:1'],
+            ]);
+
+            $noCont = strtoupper(trim($validated['nomercont']));
+            $prod = DB::connection('prod_new');
+            $stage = 'begin_transaction';
             $prod->beginTransaction();
             $transactionStarted = true;
 
             /*
-             * Validasi ulang dari prod, di dalam transaksi agar
+             * Validasi ulang dari prod_new, di dalam transaksi agar
              * state yang diperiksa sama dengan state yang diubah.
              */
             $stage = 'validasi_inspection_out';
@@ -140,7 +167,7 @@ class InspectionOutController extends Controller
                 ?? 'SYSTEM';
 
             /*
-             * 1. UPDATE t_operation (MySQL prod)
+             * 1. UPDATE t_operation (prod_new)
              * Mengikuti key legacy: NO_CONT + NO_SPK.
              */
             $stage = 'update_t_operation';
@@ -160,7 +187,7 @@ class InspectionOutController extends Controller
             }
 
             /*
-             * 2. UPDATE t_spk_cont (MySQL prod)
+             * 2. UPDATE t_spk_cont (prod_new)
              * Status container menjadi 870.
              * Status 900 tidak boleh diubah.
              */
@@ -183,7 +210,7 @@ class InspectionOutController extends Controller
             }
 
             /*
-             * 3. UPDATE t_op_delivery (MySQL prod)
+             * 3. UPDATE t_op_delivery (prod_new)
              * Mengikuti field yang di-update oleh legacy set_inspect().
              */
             $stage = 'update_t_op_delivery';
@@ -235,12 +262,25 @@ class InspectionOutController extends Controller
                     'wk_inspect' => $now,
                 ],
             ]);
+        } catch (ValidationException $th) {
+            $this->logError('inspection-out', 'Validasi penyimpanan Inspection Out gagal.', [
+                'no_container' => $noCont,
+                'errors' => $th->errors(),
+                'stage' => $stage,
+            ]);
+
+            return response()->json([
+                'status' => 'info',
+                'message' => 'Data Inspection Out belum lengkap atau tidak valid.',
+                'errors' => $th->errors(),
+                'data' => null,
+            ], 422);
         } catch (Throwable $th) {
             /*
              * Rollback hanya jika transaksi masih aktif.
              */
             try {
-                if ($transactionStarted && $prod->transactionLevel() > 0) {
+                if ($transactionStarted && $prod && $prod->transactionLevel() > 0) {
                     $prod->rollBack();
                 }
             } catch (Throwable) {

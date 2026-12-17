@@ -13,15 +13,28 @@ class MonitoringReeferServices
      */
     public function searchReefer(string $keyword): array
     {
-        return DB::connection('prod')->select(
-            "SELECT *
-             FROM t_op_reefer
-             WHERE WAKTU IS NOT NULL
-               AND NO_CONT LIKE ?
-             ORDER BY ID ASC
-             LIMIT 1",
-            ['%' . $keyword . '%']
-        );
+        return $this->normalizeRows(DB::connection('prod_new')->select(
+            "SELECT ID, NO_CONT, WAKTU, NO_SPK, TEMPERATURE_MONITOR
+             FROM (
+                SELECT
+                    R.ID,
+                    R.NO_CONT,
+                    R.WAKTU,
+                    R.NO_SPK,
+                    R.TEMPERATURE_MONITOR,
+                    ROW_NUMBER() OVER (
+                        PARTITION BY R.NO_CONT
+                        ORDER BY R.ID DESC
+                    ) AS RN
+                FROM T_OP_REEFER R
+                WHERE R.WAKTU IS NOT NULL
+                  AND R.WAKTU_END IS NULL
+                  AND UPPER(R.NO_CONT) LIKE ?
+             ) ACTIVE_REEFER
+             WHERE RN = 1
+             ORDER BY ID DESC",
+            ['%' . strtoupper(trim($keyword)) . '%']
+        ));
     }
 
     /**
@@ -30,65 +43,44 @@ class MonitoringReeferServices
      */
     public function getMonitoring(string $keyword)
     {
-        return DB::connection('prod')->selectOne(
+        return $this->normalizeRow(DB::connection('prod_new')->selectOne(
             "SELECT *
-             FROM t_op_reefer
-             WHERE WAKTU IS NOT NULL
-               AND NO_CONT LIKE ?
+             FROM T_OP_REEFER
+             WHERE NO_CONT = ?
+               AND WAKTU IS NOT NULL
                AND WAKTU_END IS NULL
-             ORDER BY ID ASC
-             LIMIT 1",
-            ['%' . $keyword . '%']
-        );
+             ORDER BY ID DESC
+             FETCH FIRST 1 ROWS ONLY",
+            [strtoupper(trim($keyword))]
+        ));
     }
 
     /**
      * Mengambil temperatur monitoring sebelumnya.
-     * Seluruh pembacaan menggunakan database legacy prod.
+     * Mengambil temperatur monitoring dari prod_new.
      */
-    public function getLastTemperature(string $keyword)
+    public function getLastTemperature(string $keyword, ?int $activePlugId = null): ?object
     {
-        $latestProd = DB::connection('prod')
-            ->table('t_op_reefer')
-            ->select('TEMPERATURE_MONITOR', 'WAKTU_MONITOR', 'ID')
-            ->whereNotNull('WAKTU_MONITOR')
-            ->where('NO_CONT', 'LIKE', '%' . $keyword . '%')
-            ->whereNull('WAKTU_END')
-            ->where('FL_MONITOR', 'Y')
-            ->orderByDesc('ID')
-            ->first();
+        if ($activePlugId === null) {
+            return null;
+        }
 
-        /*
-         * Monitoring baru disimpan ke prod_new. Baca temperatur terakhir
-         * dari sana untuk tampilan, bukan untuk validasi proses.
-         */
-        $latestProdNew = DB::connection('prod_new')
+        $row = DB::connection('prod_new')
             ->table('T_OP_REEFER')
-            ->select('TEMPERATURE_MONITOR', 'WAKTU_MONITOR', 'ID')
-            ->whereNotNull('WAKTU_MONITOR')
-            ->where('NO_CONT', 'LIKE', '%' . $keyword . '%')
+            ->select('TEMPERATURE_MONITOR', 'ID')
+            ->whereNotNull('TEMPERATURE_MONITOR')
+            ->where('NO_CONT', strtoupper(trim($keyword)))
             ->whereNull('WAKTU_END')
             ->where('FL_MONITOR', 'Y')
+            ->where('ID', '>=', $activePlugId)
             ->orderByDesc('ID')
             ->first();
 
-        if (!$latestProdNew) {
-            return $latestProd;
-        }
-
-        if (!$latestProd) {
-            return $latestProdNew;
-        }
-
-        return strtotime((string) $latestProdNew->WAKTU_MONITOR)
-            > strtotime((string) $latestProd->WAKTU_MONITOR)
-                ? $latestProdNew
-                : $latestProd;
+        return $this->normalizeRow($row);
     }
 
     /**
-     * Validasi container dan SPK dari database legacy,
-     * lalu insert record monitoring ke Oracle prod_new.
+    * Validasi dan simpan record monitoring pada Oracle prod_new.
      */
     public function storeMonitoring(array $data, string $username): array
     {
@@ -96,7 +88,7 @@ class MonitoringReeferServices
         $wPlugin = $data['w_plugin'] ?? null;
 
         /*
-         * Validasi bisnis dilakukan di prod.
+         * Validasi bisnis dilakukan di prod_new.
          * Jika w_plugin kosong, mengikuti behavior legacy:
          * container dianggap sudah unplugin.
          */
@@ -107,18 +99,22 @@ class MonitoringReeferServices
         }
 
         /*
-         * Validasi container/SPK di database legacy.
+         * Validasi container/SPK di prod_new.
          * Query join mengikuti implementasi legacy M_operation.
          */
-        $spkCont = DB::connection('prod')->selectOne(
-            "SELECT A.*, B.*
-             FROM t_spk_cont A
-             INNER JOIN t_spk B ON A.ID = B.ID
+        $spkCont = $this->normalizeRow(DB::connection('prod_new')->selectOne(
+            "SELECT
+                A.NO_CONT,
+                A.ID AS ID_SPK_CONT,
+                A.STATUS_CONT,
+                B.NO_SPK
+             FROM T_SPK_CONT A
+             INNER JOIN T_SPK B ON A.ID = B.ID
              WHERE A.NO_CONT = ?
              ORDER BY A.ID DESC
-             LIMIT 1",
+             FETCH FIRST 1 ROWS ONLY",
             [$noCont]
-        );
+        ));
 
         if (!$spkCont || strtoupper(trim((string) $spkCont->NO_CONT)) !== $noCont) {
             throw new \InvalidArgumentException(
@@ -134,16 +130,16 @@ class MonitoringReeferServices
 
         /*
          * Pastikan container masih dalam status plugin
-         * berdasarkan data legacy.
+         * berdasarkan data prod_new.
          */
-        $activeReefer = DB::connection('prod')->selectOne(
+        $activeReefer = DB::connection('prod_new')->selectOne(
             "SELECT ID, NO_CONT, WAKTU, WAKTU_END
-             FROM t_op_reefer
+             FROM T_OP_REEFER
              WHERE NO_CONT = ?
                AND WAKTU IS NOT NULL
                AND WAKTU_END IS NULL
              ORDER BY ID DESC
-             LIMIT 1",
+             FETCH FIRST 1 ROWS ONLY",
             [$noCont]
         );
 
@@ -155,7 +151,7 @@ class MonitoringReeferServices
 
         /*
          * Penulisan hanya ke Oracle prod_new.
-         * Semua validasi sumber telah dilakukan di prod.
+         * Semua validasi sumber telah dilakukan di prod_new.
          */
         $connection = DB::connection('prod_new');
 
@@ -195,5 +191,27 @@ class MonitoringReeferServices
 
             throw $e;
         }
+    }
+
+    private function normalizeRows(array $rows): array
+    {
+        return array_map(
+            fn ($row) => $this->normalizeRow($row),
+            $rows
+        );
+    }
+
+    private function normalizeRow(?object $row): ?object
+    {
+        if ($row === null) {
+            return null;
+        }
+
+        $normalized = new \stdClass;
+        foreach ((array) $row as $column => $value) {
+            $normalized->{strtoupper($column)} = $value;
+        }
+
+        return $normalized;
     }
 }
