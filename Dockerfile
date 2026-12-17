@@ -19,7 +19,7 @@ COPY --from=vendor /app/vendor ./vendor
 RUN npm run build
 
 # Stage 3: PHP-FPM + Nginx runtime
-FROM php:8.3-fpm-alpine
+FROM php:8.4-fpm-alpine
 
 RUN apk add --no-cache \
     nginx \
