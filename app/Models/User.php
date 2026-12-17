@@ -18,7 +18,7 @@ class User extends Authenticatable // implements MustVerifyEmail
 
     protected $table = 'reff_user';
 
-    protected $primaryKey = 'id';
+    protected $primaryKey = 'ID';
 
     public $timestamps = false;
 
@@ -32,21 +32,21 @@ class User extends Authenticatable // implements MustVerifyEmail
      * @var list<string>
      */
     protected $fillable = [
-        'user_name',
-        'pass',
-        'nama',
-        'notelp',
-        'email',
-        'kd_ga',
-        'kd_tps',
-        'kd_gudang',
-        'kd_group',
-        'status',
-        'role',
-        'last_login',
-        'wk_rekam',
-        'npwp',
-        'pass_bosbaru',
+        'USER_NAME',
+        'PASS',
+        'NAMA',
+        'NOTELP',
+        'EMAIL',
+        'KD_GA',
+        'KD_TPS',
+        'KD_GUDANG',
+        'KD_GROUP',
+        'STATUS',
+        'ROLE',
+        'LAST_LOGIN',
+        'WK_REKAM',
+        'NPWP',
+        'PASS_BOSBARU',
     ];
 
     /**
@@ -55,6 +55,8 @@ class User extends Authenticatable // implements MustVerifyEmail
      * @var list<string>
      */
     protected $hidden = [
+        'PASS',
+        'PASS_BOSBARU',
         'pass',
         'pass_bosbaru',
     ];
@@ -62,30 +64,43 @@ class User extends Authenticatable // implements MustVerifyEmail
     protected function casts(): array
     {
         return [
+            'ID'         => 'integer',
             'id'         => 'integer',
+            'LAST_LOGIN' => 'datetime',
             'last_login' => 'datetime',
+            'WK_REKAM'   => 'datetime',
             'wk_rekam'   => 'datetime',
         ];
     }
 
+    public function getAuthIdentifierName(): string
+    {
+        return 'ID';
+    }
+
+    public function getAuthIdentifier(): mixed
+    {
+        return $this->attributes['ID'] ?? $this->attributes['id'] ?? null;
+    }
+
     public function getAuthPassword(): string
     {
-        return (string) ($this->attributes['pass'] ?? '');
+        return (string) ($this->attributes['PASS'] ?? $this->attributes['pass'] ?? '');
     }
 
     public function getNameAttribute(): string
     {
-        return (string) ($this->attributes['nama'] ?? '');
+        return (string) ($this->attributes['NAMA'] ?? $this->attributes['nama'] ?? '');
     }
 
     public function getEmailAttribute(): string
     {
-        return (string) ($this->attributes['email'] ?? '');
+        return (string) ($this->attributes['EMAIL'] ?? $this->attributes['email'] ?? '');
     }
 
     public function getUsernameAttribute(): string
     {
-        return (string) ($this->attributes['user_name'] ?? '');
+        return (string) ($this->attributes['USER_NAME'] ?? $this->attributes['user_name'] ?? '');
     }
 
     /**
