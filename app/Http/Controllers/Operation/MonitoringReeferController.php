@@ -237,7 +237,7 @@ class MonitoringReeferController extends Controller
     {
         $validator = Validator::make($request->all(), [
             'nomerkon'    => ['required', 'string', 'max:50'],
-            'temperature' => ['required', 'numeric'],
+            'temperature' => ['required'],
             'note'        => ['nullable', 'string', 'max:1000'],
             'w_plugin'    => ['nullable'],
             'image'       => ['required', 'image', 'mimes:jpg,jpeg,png,webp', 'max:5120'],
