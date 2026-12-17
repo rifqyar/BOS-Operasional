@@ -1,7 +1,8 @@
 #!/bin/sh
 set -e
 
-mkdir -p /var/www/html/storage/app/public \
+mkdir -p /run/nginx \
+    /var/www/html/storage/app/public \
     /var/www/html/storage/framework/cache \
     /var/www/html/storage/framework/sessions \
     /var/www/html/storage/framework/views \
@@ -15,4 +16,4 @@ if [ ! -L /var/www/html/public/storage ]; then
 fi
 
 php-fpm -D
-exec nginx -g 'daemon off;'
+exec nginx -g 'pid /tmp/nginx.pid; daemon off;'
