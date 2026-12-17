@@ -1,4 +1,11 @@
-# Stage 1: Build frontend assets with Vite
+# Stage 1: Install PHP dependencies (needed by Vite/Flux CSS as well)
+FROM composer:2 AS vendor
+WORKDIR /app
+
+COPY composer.json composer.lock ./
+RUN composer install --no-dev --no-scripts --prefer-dist --optimize-autoloader --ignore-platform-req=ext-oci8
+
+# Stage 2: Build frontend assets with Vite
 FROM node:22-alpine AS assets
 WORKDIR /app
 
@@ -8,9 +15,10 @@ RUN npm ci
 COPY resources ./resources
 COPY public ./public
 COPY vite.config.js ./
+COPY --from=vendor /app/vendor ./vendor
 RUN npm run build
 
-# Stage 2: PHP-FPM + Nginx runtime
+# Stage 3: PHP-FPM + Nginx runtime
 FROM php:8.3-fpm-alpine
 
 RUN apk add --no-cache \
@@ -34,16 +42,11 @@ RUN apk add --no-cache \
         zip \
         opcache
 
-COPY --from=composer:2 /usr/bin/composer /usr/bin/composer
-
 WORKDIR /var/www/html
 
-# Install PHP dependencies (ignore ext-oci8 since prod runs on MySQL)
-COPY composer.json composer.lock ./
-RUN composer install --no-dev --no-scripts --prefer-dist --optimize-autoloader --ignore-platform-req=ext-oci8
-
-# Copy application source and compiled Vite assets
+# Copy application source, Composer vendor, and compiled Vite assets
 COPY . .
+COPY --from=vendor /app/vendor ./vendor
 COPY --from=assets /app/public/build ./public/build
 
 # Run Laravel package discovery
