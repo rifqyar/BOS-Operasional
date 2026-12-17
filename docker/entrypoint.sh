@@ -17,4 +17,4 @@ fi
 
 rm -f /run/nginx/nginx.pid /tmp/nginx.pid
 php-fpm -D
-exec nginx -g 'pid /run/nginx/nginx.pid; daemon off;'
+exec nginx -g 'daemon off;'
