@@ -14,6 +14,8 @@ class User extends Authenticatable // implements MustVerifyEmail
     /** @use HasFactory<UserFactory> */
     use HasFactory, Notifiable;
 
+    protected $connection = 'prod';
+
     protected $table = 'reff_user';
 
     protected $primaryKey = 'id';

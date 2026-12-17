@@ -11,41 +11,56 @@ class DeliveryServices
 {
     use LogTraits;
 
-    /** Delivery lookup using prod_new. */
+    /** Delivery lookup using prod. */
     public function searchContainer(string $keyword): array
     {
-        return $this->normalizeRows(DB::connection('prod_new')->select(
-            "SELECT A.*
-             FROM t_gatepass A
-             INNER JOIN t_spk_cont B ON A.NO_CONT = B.NO_CONT
-             WHERE A.NO_CONT LIKE ?
-               AND A.JNS_KEGIATAN = '3'
-               AND B.STATUS_CONT != 900",
-            ['%'.strtoupper(trim($keyword)).'%']
-        ));
+        $rows = DB::connection('prod')
+            ->table('t_gatepass as A')
+            ->join('t_spk_cont as B', 'A.NO_CONT', '=', 'B.NO_CONT')
+            ->select('A.*')
+            ->where('A.NO_CONT', 'like', '%'.strtoupper(trim($keyword)).'%')
+            ->where('A.JNS_KEGIATAN', '3')
+            ->where('B.STATUS_CONT', '!=', 900)
+            ->get()
+            ->all();
+
+        return $this->normalizeRows($rows);
     }
 
     public function getGatepass(string $noCont): array
     {
-        return $this->normalizeRows(DB::connection('prod_new')->select(
-            "SELECT * FROM t_gatepass WHERE NO_CONT = ? AND JNS_KEGIATAN = '3'",
-            [$noCont]
-        ));
+        $rows = DB::connection('prod')
+            ->table('t_gatepass')
+            ->where('NO_CONT', $noCont)
+            ->where('JNS_KEGIATAN', '3')
+            ->get()
+            ->all();
+
+        return $this->normalizeRows($rows);
     }
 
     public function getDelivery(string $noCont): array
     {
-        return $this->normalizeRows(DB::connection('prod_new')->select(
-            'SELECT * FROM t_op_delivery WHERE NO_CONT = ? AND WK_GATEOUT IS NULL ORDER BY ID DESC',
-            [$noCont]
-        ));
+        $rows = DB::connection('prod')
+            ->table('t_op_delivery')
+            ->where('NO_CONT', $noCont)
+            ->whereNull('WK_GATEOUT')
+            ->orderByDesc('ID')
+            ->get()
+            ->all();
+
+        return $this->normalizeRows($rows);
     }
 
     public function getCondition(): array
     {
-        return $this->normalizeRows(
-            DB::connection('prod_new')->select('SELECT ID, KONDISI FROM reff_kondisi')
-        );
+        $rows = DB::connection('prod')
+            ->table('reff_kondisi')
+            ->select(['ID', 'KONDISI'])
+            ->get()
+            ->all();
+
+        return $this->normalizeRows($rows);
     }
 
     /** Determine the next screen from current persisted state, not the hidden form field. */
@@ -82,7 +97,7 @@ class DeliveryServices
     /** Apply Truck In or Gate Out and all related updates on prod_new. */
     public function store(array $data, string $username): array
     {
-        $db = DB::connection('prod_new');
+        $db = DB::connection('prod');
         $noCont = strtoupper(trim((string) ($data['nomercont'] ?? '')));
         $truck = trim((string) ($data['nomertruck'] ?? ''));
         $gate = strtoupper(trim((string) ($data['gate'] ?? '')));

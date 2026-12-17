@@ -119,7 +119,7 @@ class OnChassisController extends Controller
 
             $noContainer = strtoupper(trim($validated['nomercont']));
             $noSpk = trim((string) ($validated['nomerspk'] ?? ''));
-            $prod = DB::connection('prod_new');
+            $prod = DB::connection('prod');
             $stage = 'begin_transaction';
             $prod->beginTransaction();
             $transactionStarted = true;

@@ -316,11 +316,65 @@ $(function () {
         }
     );
 
+    let previewObjectUrl = null;
+
+    function clearImagePreview(form) {
+        if (previewObjectUrl) {
+            URL.revokeObjectURL(previewObjectUrl);
+            previewObjectUrl = null;
+        }
+
+        const wrapper = form.find('[data-image-preview-wrapper]');
+        const preview = form.find('[data-image-preview]');
+        const filename = form.find('[data-image-filename]');
+
+        preview.attr('src', '');
+        filename.text('Preview Foto');
+        wrapper.addClass('hidden');
+    }
+
+    /** Preview foto saat operator mengambil / memilih gambar. */
+    $(document).on(
+        'change',
+        '[data-panel-name="monitoringreefer"] [data-image-input]',
+        function () {
+            const input = this;
+            const form = $(this).closest('[data-store-form]');
+            const file = input.files?.[0];
+
+            if (!file) {
+                clearImagePreview(form);
+                return;
+            }
+
+            if (previewObjectUrl) {
+                URL.revokeObjectURL(previewObjectUrl);
+            }
+
+            previewObjectUrl = URL.createObjectURL(file);
+            form.find('[data-image-preview]').attr('src', previewObjectUrl);
+            form.find('[data-image-filename]').text(file.name || 'Foto dipilih');
+            form.find('[data-image-preview-wrapper]').removeClass('hidden');
+        }
+    );
+
+    /** Hapus foto terpilih jika operator ingin mengambil ulang. */
+    $(document).on(
+        'click',
+        '[data-panel-name="monitoringreefer"] [data-image-clear]',
+        function () {
+            const form = $(this).closest('[data-store-form]');
+            const input = form.find('[data-image-input]');
+            input.val('');
+            clearImagePreview(form);
+        }
+    );
+
     /**
      * STORE / MONITORING REEFER
      *
-     * Mengirim data ke controller untuk divalidasi,
-     * lalu disimpan ke Oracle melalui service.
+     * Mengirim data + foto ke controller untuk divalidasi,
+     * disimpan ke storage & MySQL prod melalui service.
      */
     $(document).on(
         'submit',
@@ -338,6 +392,9 @@ $(function () {
             const temperature = $.trim(
                 form.find('[name="temperature"]').val()
             );
+
+            const imageInput = form.find('[data-image-input]')[0];
+            const imageFile = imageInput?.files?.[0] ?? null;
 
             if (!noCont) {
                 showAlert(
@@ -357,15 +414,26 @@ $(function () {
                 return;
             }
 
+            if (!imageFile) {
+                showAlert(
+                    'info',
+                    'Foto wajib diambil',
+                    'Silakan ambil atau pilih foto untuk validasi Monitoring Reefer.'
+                );
+                return;
+            }
+
+            const formData = new FormData(form[0]);
+
             setButtonLoading(button, true);
 
             $.ajax({
                 url: getStoreUrl(),
                 type: 'POST',
                 dataType: 'json',
-
-                data: form.serialize(),
-
+                data: formData,
+                processData: false,
+                contentType: false,
                 headers: {
                     'X-CSRF-TOKEN': getCsrfToken(),
                 },

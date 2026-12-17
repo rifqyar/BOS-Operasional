@@ -238,8 +238,8 @@ class PlugReeferController extends Controller
         $noCont = $request->input('nomerkon');
         $temperature = $request->input('temperature');
         $action = $request->input('action');
-        // T_OP_REEFER menyimpan state Plug yang nanti diperbarui saat Unplug.
-        $connection = DB::connection('prod_new');
+        // t_op_reefer menyimpan state Plug yang nanti diperbarui saat Unplug.
+        $connection = DB::connection('prod');
 
         try {
             $validated = $request->validate([
@@ -316,7 +316,7 @@ class PlugReeferController extends Controller
                     );
                 }
 
-                $connection->table('T_OP_REEFER')->insert([
+                $connection->table('t_op_reefer')->insert([
                     'NO_SPK' => $spk->NO_SPK,
                     'NO_CONT' => $noCont,
                     'WAKTU' => $now,
@@ -385,7 +385,7 @@ class PlugReeferController extends Controller
                  * checked() memilih aktivitas Plug aktif terbaru.
                  */
                 $updated = $connection
-                    ->table('T_OP_REEFER')
+                    ->table('t_op_reefer')
                           ->where('ID', $activePlug->ID)
                     ->update([
                         'WAKTU_END' => $now,

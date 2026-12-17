@@ -7,34 +7,44 @@ use Throwable;
 
 class MonitoringReeferServices
 {
+    private string $connection = 'prod';
+
+    protected function db()
+    {
+        return DB::connection($this->connection);
+    }
+
     /**
      * Mencari daftar reefer yang pernah di-Plugin, seperti
      * searchmonitorreefer() pada legacy.
      */
     public function searchReefer(string $keyword): array
     {
-        return $this->normalizeRows(DB::connection('prod_new')->select(
-            "SELECT ID, NO_CONT, WAKTU, NO_SPK, TEMPERATURE_MONITOR
-             FROM (
-                SELECT
-                    R.ID,
-                    R.NO_CONT,
-                    R.WAKTU,
-                    R.NO_SPK,
-                    R.TEMPERATURE_MONITOR,
-                    ROW_NUMBER() OVER (
-                        PARTITION BY R.NO_CONT
-                        ORDER BY R.ID DESC
-                    ) AS RN
-                FROM T_OP_REEFER R
-                WHERE R.WAKTU IS NOT NULL
-                  AND R.WAKTU_END IS NULL
-                  AND UPPER(R.NO_CONT) LIKE ?
-             ) ACTIVE_REEFER
-             WHERE RN = 1
-             ORDER BY ID DESC",
-            ['%' . strtoupper(trim($keyword)) . '%']
-        ));
+        $pattern = '%' . strtoupper(trim($keyword)) . '%';
+
+        $latestIds = $this->db()
+            ->table('t_op_reefer')
+            ->selectRaw('MAX(ID) as max_id')
+            ->whereNotNull('WAKTU')
+            ->whereNull('WAKTU_END')
+            ->whereRaw('UPPER(NO_CONT) LIKE ?', [$pattern])
+            ->groupBy('NO_CONT');
+
+        $rows = $this->db()
+            ->table('t_op_reefer as R')
+            ->joinSub($latestIds, 'L', 'R.ID', '=', 'L.max_id')
+            ->select([
+                'R.ID',
+                'R.NO_CONT',
+                'R.WAKTU',
+                'R.NO_SPK',
+                'R.TEMPERATURE_MONITOR',
+            ])
+            ->orderByDesc('R.ID')
+            ->get()
+            ->all();
+
+        return $this->normalizeRows($rows);
     }
 
     /**
@@ -43,21 +53,19 @@ class MonitoringReeferServices
      */
     public function getMonitoring(string $keyword)
     {
-        return $this->normalizeRow(DB::connection('prod_new')->selectOne(
-            "SELECT *
-             FROM T_OP_REEFER
-             WHERE NO_CONT = ?
-               AND WAKTU IS NOT NULL
-               AND WAKTU_END IS NULL
-             ORDER BY ID DESC
-             FETCH FIRST 1 ROWS ONLY",
-            [strtoupper(trim($keyword))]
-        ));
+        $row = $this->db()
+            ->table('t_op_reefer')
+            ->where('NO_CONT', strtoupper(trim($keyword)))
+            ->whereNotNull('WAKTU')
+            ->whereNull('WAKTU_END')
+            ->orderByDesc('ID')
+            ->first();
+
+        return $this->normalizeRow($row);
     }
 
     /**
      * Mengambil temperatur monitoring sebelumnya.
-     * Mengambil temperatur monitoring dari prod_new.
      */
     public function getLastTemperature(string $keyword, ?int $activePlugId = null): ?object
     {
@@ -65,8 +73,8 @@ class MonitoringReeferServices
             return null;
         }
 
-        $row = DB::connection('prod_new')
-            ->table('T_OP_REEFER')
+        $row = $this->db()
+            ->table('t_op_reefer')
             ->select('TEMPERATURE_MONITOR', 'ID')
             ->whereNotNull('TEMPERATURE_MONITOR')
             ->where('NO_CONT', strtoupper(trim($keyword)))
@@ -102,19 +110,20 @@ class MonitoringReeferServices
          * Validasi container/SPK di prod_new.
          * Query join mengikuti implementasi legacy M_operation.
          */
-        $spkCont = $this->normalizeRow(DB::connection('prod_new')->selectOne(
-            "SELECT
-                A.NO_CONT,
-                A.ID AS ID_SPK_CONT,
-                A.STATUS_CONT,
-                B.NO_SPK
-             FROM T_SPK_CONT A
-             INNER JOIN T_SPK B ON A.ID = B.ID
-             WHERE A.NO_CONT = ?
-             ORDER BY A.ID DESC
-             FETCH FIRST 1 ROWS ONLY",
-            [$noCont]
-        ));
+        $spkCont = $this->normalizeRow(
+            $this->db()
+                ->table('t_spk_cont as A')
+                ->join('t_spk as B', 'A.ID', '=', 'B.ID')
+                ->select([
+                    'A.NO_CONT',
+                    'A.ID as ID_SPK_CONT',
+                    'A.STATUS_CONT',
+                    'B.NO_SPK',
+                ])
+                ->where('A.NO_CONT', $noCont)
+                ->orderByDesc('A.ID')
+                ->first()
+        );
 
         if (!$spkCont || strtoupper(trim((string) $spkCont->NO_CONT)) !== $noCont) {
             throw new \InvalidArgumentException(
@@ -129,19 +138,16 @@ class MonitoringReeferServices
         }
 
         /*
-         * Pastikan container masih dalam status plugin
-         * berdasarkan data prod_new.
+         * Pastikan container masih dalam status plugin.
          */
-        $activeReefer = DB::connection('prod_new')->selectOne(
-            "SELECT ID, NO_CONT, WAKTU, WAKTU_END
-             FROM T_OP_REEFER
-             WHERE NO_CONT = ?
-               AND WAKTU IS NOT NULL
-               AND WAKTU_END IS NULL
-             ORDER BY ID DESC
-             FETCH FIRST 1 ROWS ONLY",
-            [$noCont]
-        );
+        $activeReefer = $this->db()
+            ->table('t_op_reefer')
+            ->select(['ID', 'NO_CONT', 'WAKTU', 'WAKTU_END'])
+            ->where('NO_CONT', $noCont)
+            ->whereNotNull('WAKTU')
+            ->whereNull('WAKTU_END')
+            ->orderByDesc('ID')
+            ->first();
 
         if (!$activeReefer) {
             throw new \InvalidArgumentException(
@@ -149,31 +155,24 @@ class MonitoringReeferServices
             );
         }
 
-        /*
-         * Penulisan hanya ke Oracle prod_new.
-         * Semua validasi sumber telah dilakukan di prod_new.
-         */
-        $connection = DB::connection('prod_new');
+        $connection = $this->db();
 
         try {
             $connection->beginTransaction();
 
             $insertData = [
-                'NO_SPK'             => $spkCont->NO_SPK,
-                'NO_CONT'            => $noCont,
-                'WAKTU_MONITOR'      => now()->format('Y-m-d H:i:s'),
-                'TEMPERATURE_MONITOR'=> $data['temperature'],
-                'FL_MONITOR'         => 'Y',
-                'NOTE'               => $data['note'] ?? null,
-                'OPERATOR_MONITOR'   => $username,
-                'WK_REKAM'           => now()->format('Y-m-d H:i:s'),
+                'NO_SPK'              => $spkCont->NO_SPK,
+                'NO_CONT'             => $noCont,
+                'WAKTU_MONITOR'       => now()->format('Y-m-d H:i:s'),
+                'TEMPERATURE_MONITOR' => $data['temperature'],
+                'FL_MONITOR'          => 'Y',
+                'NOTE'                => $data['note'] ?? null,
+                'IMAGE_PATH'          => $data['image_path'],
+                'OPERATOR_MONITOR'    => $username,
+                'WK_REKAM'            => now()->format('Y-m-d H:i:s'),
             ];
 
-            /*
-             * ID tidak disertakan.
-             * Oracle harus mengisi ID melalui identity/trigger/default.
-             */
-            $connection->table('T_OP_REEFER')->insert($insertData);
+            $connection->table('t_op_reefer')->insert($insertData);
 
             $connection->commit();
 
@@ -181,6 +180,7 @@ class MonitoringReeferServices
                 'no_cont'             => $noCont,
                 'no_spk'              => $spkCont->NO_SPK,
                 'temperature_monitor' => $data['temperature'],
+                'image_path'          => $data['image_path'],
                 'operator_monitor'    => $username,
                 'waktu_monitor'       => now()->format('Y-m-d H:i:s'),
             ];

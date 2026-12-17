@@ -122,7 +122,7 @@ class InspectionOutController extends Controller
             ]);
 
             $noCont = strtoupper(trim($validated['nomercont']));
-            $prod = DB::connection('prod_new');
+            $prod = DB::connection('prod');
             $stage = 'begin_transaction';
             $prod->beginTransaction();
             $transactionStarted = true;

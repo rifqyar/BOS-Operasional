@@ -14,12 +14,12 @@ class RealisasiServices
     /**
      * Koneksi untuk membaca data referensi.
      */
-    private string $readConnection = 'prod_new';
+    private string $readConnection = 'prod';
 
     /**
      * Koneksi tujuan untuk insert catatan/detail yang bersifat append-only.
      */
-    private string $insertConnection = 'prod_new';
+    private string $insertConnection = 'prod';
 
     /**
      * Mencari container yang memenuhi kriteria realisasi.
@@ -29,27 +29,24 @@ class RealisasiServices
         $keyword = trim($keyword);
 
         try {
-            $data = DB::connection($this->readConnection)->select(
-                "SELECT
-                    A.*,
-                    B.NO_SPK,
-                    C.TIPE_CONT,
-                    E.ID_JOB_SLIP
-                 FROM t_spk_cont A
-                 INNER JOIN t_spk B
-                    ON A.ID = B.ID
-                                 LEFT JOIN t_request_cont C
-                    ON A.NO_CONT = C.NO_CONT
-                                 LEFT JOIN t_op_behandlein D
-                    ON A.NO_CONT = D.NO_CONT
-                                 LEFT JOIN t_job_slip E
-                    ON D.NO_SPK = E.NO_SPK
-                 WHERE A.NO_CONT LIKE UPPER(?)
-                   AND A.STATUS_CONT IN ('460')
-                 ORDER BY A.ID DESC
-                 FETCH FIRST 1 ROWS ONLY",
-                ['%'.strtoupper($keyword).'%']
-            );
+            $data = DB::connection($this->readConnection)
+                ->table('t_spk_cont as A')
+                ->join('t_spk as B', 'A.ID', '=', 'B.ID')
+                ->leftJoin('t_request_cont as C', 'A.NO_CONT', '=', 'C.NO_CONT')
+                ->leftJoin('t_op_behandlein as D', 'A.NO_CONT', '=', 'D.NO_CONT')
+                ->leftJoin('t_job_slip as E', 'D.NO_SPK', '=', 'E.NO_SPK')
+                ->select([
+                    'A.*',
+                    'B.NO_SPK',
+                    'C.TIPE_CONT',
+                    'E.ID_JOB_SLIP',
+                ])
+                ->whereRaw('UPPER(A.NO_CONT) LIKE ?', ['%'.strtoupper($keyword).'%'])
+                ->whereIn('A.STATUS_CONT', ['460'])
+                ->orderByDesc('A.ID')
+                ->limit(1)
+                ->get()
+                ->all();
 
             $this->logInfo(
                 'pemeriksaan-behandle',
@@ -104,15 +101,14 @@ class RealisasiServices
      */
     public function getStatus(string $no_cont)
     {
-        return $this->normalizeRow(DB::connection($this->readConnection)->selectOne(
-            "SELECT *
-             FROM t_op_inspection
-             WHERE NO_CONT = ?
-               AND STATUS = 'WAITING'
-             ORDER BY ID DESC
-             FETCH FIRST 1 ROWS ONLY",
-            [$no_cont]
-        ));
+        return $this->normalizeRow(
+            DB::connection($this->readConnection)
+                ->table('t_op_inspection')
+                ->where('NO_CONT', $no_cont)
+                ->where('STATUS', 'WAITING')
+                ->orderByDesc('ID')
+                ->first()
+        );
     }
 
     /**
@@ -120,9 +116,12 @@ class RealisasiServices
      */
     public function getAlat()
     {
-        return $this->normalizeRows(DB::connection($this->readConnection)->select(
-            'SELECT * FROM t_reff_alat'
-        ));
+        return $this->normalizeRows(
+            DB::connection($this->readConnection)
+                ->table('t_reff_alat')
+                ->get()
+                ->all()
+        );
     }
 
     /**
@@ -130,11 +129,13 @@ class RealisasiServices
      */
     public function getOperator()
     {
-        return $this->normalizeRows(DB::connection($this->readConnection)->select(
-            "SELECT *
-             FROM reff_user
-             WHERE KD_GROUP LIKE '%OPR%'"
-        ));
+        return $this->normalizeRows(
+            DB::connection($this->readConnection)
+                ->table('reff_user')
+                ->where('KD_GROUP', 'like', '%OPR%')
+                ->get()
+                ->all()
+        );
     }
 
     /**
@@ -142,9 +143,13 @@ class RealisasiServices
      */
     public function getCondition()
     {
-        return $this->normalizeRows(DB::connection($this->readConnection)->select(
-            'SELECT ID, KONDISI FROM reff_kondisi'
-        ));
+        return $this->normalizeRows(
+            DB::connection($this->readConnection)
+                ->table('reff_kondisi')
+                ->select(['ID', 'KONDISI'])
+                ->get()
+                ->all()
+        );
     }
 
     /**
@@ -155,17 +160,17 @@ class RealisasiServices
         string $no_dok,
         $tgl_dok
     ) {
-        return $this->normalizeRow(DB::connection($this->readConnection)->selectOne(
-            "SELECT A.LNSW_NOAJU
-             FROM t_ppk_hdr A
-             JOIN t_ppk_cont B
-                ON A.ID_IJIN = B.ID_IJIN
-             WHERE A.LNSW_KD_RESPON = '005'
-               AND B.NO_CONT = ?
-               AND A.NO_RESPON = ?
-               AND A.TG_RESPON = ?",
-            [$no_cont, $no_dok, $tgl_dok]
-        ));
+        return $this->normalizeRow(
+            DB::connection($this->readConnection)
+                ->table('t_ppk_hdr as A')
+                ->join('t_ppk_cont as B', 'A.ID_IJIN', '=', 'B.ID_IJIN')
+                ->select('A.LNSW_NOAJU')
+                ->where('A.LNSW_KD_RESPON', '005')
+                ->where('B.NO_CONT', $no_cont)
+                ->where('A.NO_RESPON', $no_dok)
+                ->where('A.TG_RESPON', $tgl_dok)
+                ->first()
+        );
     }
 
     /**
@@ -173,20 +178,20 @@ class RealisasiServices
      */
     private function getSpkContainer(string $noCont)
     {
-        return $this->normalizeRow(DB::connection($this->readConnection)->selectOne(
-            "SELECT
-                A.*,
-                B.NO_SPK AS SPK_NO_SPK,
-                B.KD_STATUS AS SPK_KD_STATUS
-             FROM t_spk_cont A
-             INNER JOIN t_spk B
-                ON A.ID = B.ID
-             WHERE A.NO_CONT = ?
-               AND A.STATUS_CONT = '460'
-             ORDER BY A.ID DESC
-             FETCH FIRST 1 ROWS ONLY",
-            [$noCont]
-        ));
+        return $this->normalizeRow(
+            DB::connection($this->readConnection)
+                ->table('t_spk_cont as A')
+                ->join('t_spk as B', 'A.ID', '=', 'B.ID')
+                ->select([
+                    'A.*',
+                    'B.NO_SPK as SPK_NO_SPK',
+                    'B.KD_STATUS as SPK_KD_STATUS',
+                ])
+                ->where('A.NO_CONT', $noCont)
+                ->where('A.STATUS_CONT', '460')
+                ->orderByDesc('A.ID')
+                ->first()
+        );
     }
 
     /**
@@ -196,17 +201,16 @@ class RealisasiServices
         string $noCont,
         string $noSpk
     ) {
-        return $this->normalizeRow(DB::connection($this->readConnection)->selectOne(
-            "SELECT *
-             FROM t_job_slip
-             WHERE NO_CONT = ?
-               AND NO_SPK = ?
-               AND STATUS = 'WAITING'
-               AND KD_STATUS = '20'
-             ORDER BY ID_JOB_SLIP DESC
-             FETCH FIRST 1 ROWS ONLY",
-            [$noCont, $noSpk]
-        ));
+        return $this->normalizeRow(
+            DB::connection($this->readConnection)
+                ->table('t_job_slip')
+                ->where('NO_CONT', $noCont)
+                ->where('NO_SPK', $noSpk)
+                ->where('STATUS', 'WAITING')
+                ->where('KD_STATUS', '20')
+                ->orderByDesc('ID_JOB_SLIP')
+                ->first()
+        );
     }
 
     /**
@@ -216,17 +220,16 @@ class RealisasiServices
         string $noCont,
         string $noDok
     ) {
-        return $this->normalizeRow(DB::connection($this->readConnection)->selectOne(
-            "SELECT *
-             FROM t_gatepass
-             WHERE NO_CONT = ?
-               AND NO_DOK = ?
-               AND JNS_KEGIATAN IN ('1', '2')
-               AND FL_ACTIVE = 'Y'
-             ORDER BY ID DESC
-             FETCH FIRST 1 ROWS ONLY",
-            [$noCont, $noDok]
-        ));
+        return $this->normalizeRow(
+            DB::connection($this->readConnection)
+                ->table('t_gatepass')
+                ->where('NO_CONT', $noCont)
+                ->where('NO_DOK', $noDok)
+                ->whereIn('JNS_KEGIATAN', ['1', '2'])
+                ->where('FL_ACTIVE', 'Y')
+                ->orderByDesc('ID')
+                ->first()
+        );
     }
 
     /**
@@ -381,15 +384,11 @@ class RealisasiServices
          * dibaca dan ditulis pada prod_new.
          */
         $inspection = DB::connection($this->readConnection)
-            ->selectOne(
-                "SELECT *
-                 FROM t_op_inspection
-                 WHERE NO_CONT = ?
-                   AND STATUS = 'WAITING'
-                 ORDER BY ID DESC
-                 FETCH FIRST 1 ROWS ONLY",
-                [$noCont]
-            );
+            ->table('t_op_inspection')
+            ->where('NO_CONT', $noCont)
+            ->where('STATUS', 'WAITING')
+            ->orderByDesc('ID')
+            ->first();
 
         /*
          * Belum ada pemeriksaan WAITING:

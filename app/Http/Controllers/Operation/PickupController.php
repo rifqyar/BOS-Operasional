@@ -27,24 +27,25 @@ class PickupController extends Controller
         ]);
 
         try {
-            $rows = DB::connection('prod_new')->select(
-                "SELECT
-                    ts.NO_SPK AS no_spk,
-                    tsc.NO_CONT AS no_container,
-                    tsc.UKR_CONT AS ukuran,
-                    tsc.STATUS_CONT AS status_cont,
-                    tsc.FL_SEND_NPCT1 AS fl_send_npct1,
-                    tsc.ID_FLAT AS id_flat
-                FROM t_spk ts
-                INNER JOIN t_spk_cont tsc ON ts.ID = tsc.ID
-                WHERE ts.NO_SPK = ?
-                    AND tsc.STATUS_CONT IN (100)
-                    AND ts.WK_REQ >= DATE '2026-01-01'
-                ORDER BY tsc.NO_CONT",
-                [$validated['no_spk']]
-            );
+            $rows = DB::connection('prod')
+                ->table('t_spk as ts')
+                ->join('t_spk_cont as tsc', 'ts.ID', '=', 'tsc.ID')
+                ->select([
+                    'ts.NO_SPK as no_spk',
+                    'tsc.NO_CONT as no_container',
+                    'tsc.UKR_CONT as ukuran',
+                    'tsc.STATUS_CONT as status_cont',
+                    'tsc.FL_SEND_NPCT1 as fl_send_npct1',
+                    'tsc.ID_FLAT as id_flat',
+                ])
+                ->where('ts.NO_SPK', $validated['no_spk'])
+                ->whereIn('tsc.STATUS_CONT', ['100'])
+                ->where('ts.WK_REQ', '>=', '2026-01-01')
+                ->orderBy('tsc.NO_CONT')
+                ->get()
+                ->all();
 
-            $trucks = $this->services->getTrucks();;
+            $trucks = $this->services->getTrucks();
 
             if (blank($rows)) {
                 return response()->json([
@@ -78,7 +79,7 @@ class PickupController extends Controller
             'no_truck' => ['nullable', 'string', 'max:30'],
         ]);
 
-        $db = DB::connection('prod_new');
+        $db = DB::connection('prod');
         $db->beginTransaction();
         try {
             $cont = $validated['no_container'];
@@ -161,7 +162,7 @@ class PickupController extends Controller
         $cont   = $validated['no_container'];
         $plat   = $validated['no_truck'] ?? null;
 
-        $db = DB::connection('prod_new');
+        $db = DB::connection('prod');
         $db->beginTransaction();
         try {
             $datacont = $this->services->getDetailCont($cont, $plat, $no_spk);

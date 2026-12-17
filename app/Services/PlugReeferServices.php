@@ -6,6 +6,13 @@ use Illuminate\Support\Facades\DB;
 
 class PlugReeferServices
 {
+    private string $connection = 'prod';
+
+    protected function db()
+    {
+        return DB::connection($this->connection);
+    }
+
     /**
      * Mencari container yang memenuhi syarat Plug Reefer.
      *
@@ -14,34 +21,39 @@ class PlugReeferServices
      */
     public function searchReefer(string $keyword): array
     {
-        return $this->normalizeRows(DB::connection('prod_new')->select(
-            "SELECT NO_CONT, SUHU_CUST, SUHU_TERMINAL
-             FROM (
-                SELECT
-                    B.NO_CONT,
-                    D.TEMP_CUST AS SUHU_CUST,
-                    D.TEMP_TERMINAL AS SUHU_TERMINAL,
-                    ROW_NUMBER() OVER (
-                        PARTITION BY B.NO_CONT
-                        ORDER BY A.ID DESC, C.ID DESC
-                    ) AS RN
-                FROM T_SPK A
-                INNER JOIN T_SPK_CONT B
-                    ON A.ID = B.ID
-                INNER JOIN T_REQUEST C
-                    ON A.NO_DOK = C.NO_DOK
-                    AND A.TGL_DOK = C.TGL_DOK
-                INNER JOIN T_REQUEST_CONT D
-                    ON C.ID = D.ID
-                    AND B.NO_CONT = D.NO_CONT
-                WHERE D.TEMP_CUST IS NOT NULL
-                    AND UPPER(B.NO_CONT) LIKE ?
-                    AND B.STATUS_CONT <> '900'
-             ) REEFER
-             WHERE RN = 1
-             ORDER BY NO_CONT",
-            ['%' . strtoupper(trim($keyword)) . '%']
-        ));
+        $pattern = '%' . strtoupper(trim($keyword)) . '%';
+
+        $rows = $this->db()
+            ->table('t_spk as A')
+            ->join('t_spk_cont as B', 'A.ID', '=', 'B.ID')
+            ->join('t_request as C', function ($join) {
+                $join->on('A.NO_DOK', '=', 'C.NO_DOK')
+                     ->on('A.TGL_DOK', '=', 'C.TGL_DOK');
+            })
+            ->join('t_request_cont as D', function ($join) {
+                $join->on('C.ID', '=', 'D.ID')
+                     ->on('B.NO_CONT', '=', 'D.NO_CONT');
+            })
+            ->select([
+                'B.NO_CONT',
+                'D.TEMP_CUST as SUHU_CUST',
+                'D.TEMP_TERMINAL as SUHU_TERMINAL',
+            ])
+            ->whereNotNull('D.TEMP_CUST')
+            ->whereRaw('UPPER(B.NO_CONT) LIKE ?', [$pattern])
+            ->where('B.STATUS_CONT', '<>', '900')
+            ->orderByDesc('A.ID')
+            ->orderByDesc('C.ID')
+            ->get()
+            ->all();
+
+        $normalized = $this->normalizeRows($rows);
+
+        return collect($normalized)
+            ->unique(fn ($row) => strtoupper(trim((string) ($row->NO_CONT ?? ''))))
+            ->sortBy('NO_CONT')
+            ->values()
+            ->all();
     }
 
     /**
@@ -52,16 +64,17 @@ class PlugReeferServices
      */
     public function checked(string $noCont): array
     {
-        return $this->normalizeRows(DB::connection('prod_new')->select(
-            "SELECT *
-            FROM T_OP_REEFER
-            WHERE NO_CONT = ?
-                AND WAKTU IS NOT NULL
-                AND FL_UNPLUG = 'N'
-            ORDER BY ID DESC
-            FETCH FIRST 1 ROWS ONLY",
-            [$noCont]
-        ));
+        $rows = $this->db()
+            ->table('t_op_reefer')
+            ->where('NO_CONT', $noCont)
+            ->whereNotNull('WAKTU')
+            ->where('FL_UNPLUG', 'N')
+            ->orderByDesc('ID')
+            ->limit(1)
+            ->get()
+            ->all();
+
+        return $this->normalizeRows($rows);
     }
 
     /**
@@ -76,17 +89,18 @@ class PlugReeferServices
             return [];
         }
 
-        return $this->normalizeRows(DB::connection('prod_new')->select(
-            "SELECT *
-            FROM T_OP_REEFER
-            WHERE NO_CONT = ?
-                AND TEMPERATURE_MONITOR IS NOT NULL
-                AND FL_MONITOR = 'Y'
-                AND ID >= ?
-            ORDER BY ID DESC
-            FETCH FIRST 1 ROWS ONLY",
-            [$noCont, $activePlugId]
-        ));
+        $rows = $this->db()
+            ->table('t_op_reefer')
+            ->where('NO_CONT', $noCont)
+            ->whereNotNull('TEMPERATURE_MONITOR')
+            ->where('FL_MONITOR', 'Y')
+            ->where('ID', '>=', $activePlugId)
+            ->orderByDesc('ID')
+            ->limit(1)
+            ->get()
+            ->all();
+
+        return $this->normalizeRows($rows);
     }
 
     /**
@@ -97,37 +111,36 @@ class PlugReeferServices
      */
     public function getSpkContainer(string $noCont, ?string $noSpk = null): ?object
     {
-        $sql = "SELECT
-                A.NO_CONT,
-                A.STATUS_CONT,
-                A.ID AS ID_SPK_CONT,
-                B.NO_SPK,
-                B.NO_DOK,
-                B.TGL_DOK
-            FROM T_SPK_CONT A
-            INNER JOIN T_SPK B
-                ON A.ID = B.ID
-            INNER JOIN T_REQUEST C
-                ON B.NO_DOK = C.NO_DOK
-                AND B.TGL_DOK = C.TGL_DOK
-            INNER JOIN T_REQUEST_CONT D
-                ON C.ID = D.ID
-                AND A.NO_CONT = D.NO_CONT
-            WHERE A.NO_CONT = ?
-                AND A.STATUS_CONT <> '900'
-                AND D.TEMP_CUST IS NOT NULL";
-        $bindings = [$noCont];
+        $row = $this->db()
+            ->table('t_spk_cont as A')
+            ->join('t_spk as B', 'A.ID', '=', 'B.ID')
+            ->join('t_request as C', function ($join) {
+                $join->on('B.NO_DOK', '=', 'C.NO_DOK')
+                     ->on('B.TGL_DOK', '=', 'C.TGL_DOK');
+            })
+            ->join('t_request_cont as D', function ($join) {
+                $join->on('C.ID', '=', 'D.ID')
+                     ->on('A.NO_CONT', '=', 'D.NO_CONT');
+            })
+            ->select([
+                'A.NO_CONT',
+                'A.STATUS_CONT',
+                'A.ID as ID_SPK_CONT',
+                'B.NO_SPK',
+                'B.NO_DOK',
+                'B.TGL_DOK',
+            ])
+            ->where('A.NO_CONT', $noCont)
+            ->where('A.STATUS_CONT', '<>', '900')
+            ->whereNotNull('D.TEMP_CUST')
+            ->when(
+                $noSpk !== null && trim($noSpk) !== '',
+                fn ($q) => $q->where('B.NO_SPK', trim($noSpk))
+            )
+            ->orderByDesc('A.ID')
+            ->first();
 
-        if ($noSpk !== null && trim($noSpk) !== '') {
-            $sql .= ' AND B.NO_SPK = ?';
-            $bindings[] = trim($noSpk);
-        }
-
-        $sql .= ' ORDER BY A.ID DESC FETCH FIRST 1 ROWS ONLY';
-
-        return $this->normalizeRow(
-            DB::connection('prod_new')->selectOne($sql, $bindings)
-        );
+        return $this->normalizeRow($row);
     }
 
     /**

@@ -26,11 +26,14 @@ trait LogTraits
 
     public function logDb($response = null, $service = null, $payload = null, $user_id = null, $success = 0)
     {
-        DB::beginTransaction();
+        $db = DB::connection('prod');
+        $db->beginTransaction();
         try {
-            DB::commit();
+            $db->commit();
         } catch (Exception $th) {
-            DB::rollBack();
+            if ($db->transactionLevel() > 0) {
+                $db->rollBack();
+            }
             $this->logError('logdb', 'Gagal menyimpan log ke database', [
                 'error' => $th->getMessage(),
                 'service' => $service,

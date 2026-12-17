@@ -74,7 +74,7 @@ class BehandleController extends Controller
 
     public function store(Request $request): JsonResponse
     {
-        $dbLegacy = DB::connection('prod_new');
+        $dbLegacy = DB::connection('prod');
         try {
             $validated = $request->validate([
                 'id_request' => ['required', 'string', 'max:50'],

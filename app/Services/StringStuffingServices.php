@@ -8,20 +8,17 @@ class StringStuffingServices
 {
     public function getContainer(string $keyword)
     {
-        return DB::connection('prod')->selectOne(
-            "SELECT
-                NO_CONT,
-                NO_DOK,
-                NO_CONT_LAMA,
-                NO_DOK_LAMA,
-                WK_START_STRIPSTUF
-             FROM t_op_stripstuff
-             WHERE NO_CONT LIKE ?
-             ORDER BY ID DESC
-             LIMIT 1",
-            [
-                '%' . $keyword . '%',
-            ]
-        );
+        return DB::connection('prod')
+            ->table('t_op_stripstuff')
+            ->select([
+                'NO_CONT',
+                'NO_DOK',
+                'NO_CONT_LAMA',
+                'NO_DOK_LAMA',
+                'WK_START_STRIPSTUF',
+            ])
+            ->where('NO_CONT', 'like', '%' . $keyword . '%')
+            ->orderByDesc('ID')
+            ->first();
     }
 }

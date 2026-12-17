@@ -45,7 +45,7 @@ class MarshallingYardServices
 
     private function baseQueryYard()
     {
-        return DB::connection('prod_new')->table('t_job_slip as A')
+        return DB::connection('prod')->table('t_job_slip as A')
             ->join('t_spk as B', 'A.NO_SPK', '=', 'B.NO_SPK')
             ->join('t_spk_cont as S', function ($join) {
                 $join->on('B.ID', '=', 'S.ID')
@@ -88,7 +88,7 @@ class MarshallingYardServices
 
         try {
             return $this->normalizeRow(
-                DB::connection('prod_new')->selectOne($sql, ['005', $idJobSlip])
+                DB::connection('prod')->selectOne($sql, ['005', $idJobSlip])
             );
         } catch (Throwable $e) {
             $this->logError('marshalling-yard', 'Gagal mengambil detail Marshalling Yard.', [
@@ -102,7 +102,7 @@ class MarshallingYardServices
     public function getJobActivity()
     {
         return $this->normalizeRows(
-            DB::connection('prod_new')
+            DB::connection('prod')
                 ->table('m_job_activity')
                 ->select('ID', 'JENIS_PEKERJAAN')
                 ->orderBy('ID')
@@ -114,7 +114,7 @@ class MarshallingYardServices
     public function getEquipment()
     {
         return $this->normalizeRows(
-            DB::connection('prod_new')
+            DB::connection('prod')
                 ->table('t_reff_alat')
                 ->select('ID', 'NM_ALAT', 'KEPEMILIKAN', 'NO_POLISI', 'JENIS_PEKERJAAN')
                 ->orderBy('ID')
@@ -126,7 +126,7 @@ class MarshallingYardServices
     public function getOperator()
     {
         return $this->normalizeRows(
-            DB::connection('prod_new')
+            DB::connection('prod')
                 ->table('reff_user')
                 ->select('ID', 'USER_NAME', 'NAMA', 'KD_GROUP')
                 ->where('KD_GROUP', 'LIKE', '%OPR%')
@@ -139,7 +139,7 @@ class MarshallingYardServices
     public function getTruck()
     {
         return $this->normalizeRows(
-            DB::connection('prod_new')
+            DB::connection('prod')
                 ->table('reff_truck')
                 ->select('ID_TRUCK', 'NO_TRUCK', 'NM_PEMILIK', 'NO_PLAT', 'UKURAN_TRUCK', 'BERAT_TRUCK')
                 ->orderBy('NO_TRUCK')
@@ -173,7 +173,7 @@ class MarshallingYardServices
     /** Seluruh pemeriksaan dan mutasi dilakukan pada prod_new. */
     public function storeMarshallingYard(array $data, string $username): array
     {
-        $db = DB::connection('prod_new');
+        $db = DB::connection('prod');
         $idJobSlip = (int) ($data['idJobSlip'] ?? 0);
         $noCont = strtoupper(trim((string) ($data['nocont'] ?? '')));
         $lokasiAkhir = strtoupper(trim((string) ($data['lokak'] ?? '')));

@@ -14,9 +14,9 @@ class InspectionOutServices
     {
         $noCont = strtoupper(trim($noCont));
 
-        return $this->normalizeRows(DB::connection('prod_new')->table('t_gatepass')
+        return $this->normalizeRows(DB::connection('prod')->table('t_gatepass')
             ->select(['ID', 'NO_CONT', 'JNS_KEGIATAN'])
-            ->whereRaw('UPPER("NO_CONT") LIKE ?', ['%'.$noCont.'%'])
+            ->whereRaw('UPPER(NO_CONT) LIKE ?', ['%'.$noCont.'%'])
             ->where('JNS_KEGIATAN', '3')
             ->get()
             ->all());
@@ -29,12 +29,12 @@ class InspectionOutServices
     {
         $noCont = strtoupper(trim($noCont));
 
-        return $this->normalizeRows(DB::connection('prod_new')->table('t_op_delivery')
+        return $this->normalizeRows(DB::connection('prod')->table('t_op_delivery')
             ->select([
                 'ID', 'NO_CONT', 'UKR_CONT', 'NO_SEAL', 'WK_TRUCKIN',
                 'WK_CHASSIS', 'WK_INSPECT', 'WK_GATEOUT',
             ])
-            ->whereRaw('UPPER("NO_CONT") LIKE ?', ['%'.$noCont.'%'])
+            ->whereRaw('UPPER(NO_CONT) LIKE ?', ['%'.$noCont.'%'])
             ->whereNull('WK_GATEOUT')
             ->orderByDesc('ID')
             ->get()
@@ -46,7 +46,7 @@ class InspectionOutServices
      */
     public function getCondition(): array
     {
-        return $this->normalizeRows(DB::connection('prod_new')->table('reff_kondisi')
+        return $this->normalizeRows(DB::connection('prod')->table('reff_kondisi')
             ->select(['ID', 'KONDISI'])
             ->orderBy('ID')
             ->get()
@@ -132,7 +132,7 @@ class InspectionOutServices
         string $conditionId
     ): array {
         $noCont = strtoupper(trim($noCont));
-        $gatepass = $this->normalizeRow(DB::connection('prod_new')->table('t_gatepass')
+        $gatepass = $this->normalizeRow(DB::connection('prod')->table('t_gatepass')
             ->select(['ID', 'NO_CONT', 'JNS_KEGIATAN'])
             ->where('NO_CONT', $noCont)
             ->where('JNS_KEGIATAN', '3')
@@ -146,7 +146,7 @@ class InspectionOutServices
             ];
         }
 
-        $deliveryRow = $this->normalizeRow(DB::connection('prod_new')->table('t_op_delivery')
+        $deliveryRow = $this->normalizeRow(DB::connection('prod')->table('t_op_delivery')
             ->select([
                 'ID', 'NO_CONT', 'WK_TRUCKIN', 'WK_CHASSIS', 'WK_INSPECT', 'WK_GATEOUT',
             ])
@@ -177,7 +177,7 @@ class InspectionOutServices
         /*
          * Kondisi harus berasal dari referensi legacy.
          */
-        $condition = DB::connection('prod_new')
+        $condition = DB::connection('prod')
             ->table('reff_kondisi')
             ->where('ID', $conditionId)
             ->exists();
@@ -193,7 +193,7 @@ class InspectionOutServices
          * Mengikuti legacy cek_tspkcontst2:
          * STATUS_CONT IN (450, 800, 850, 870)
          */
-        $spkCont = $this->normalizeRow(DB::connection('prod_new')
+        $spkCont = $this->normalizeRow(DB::connection('prod')
             ->table('t_spk_cont')
             ->select(['ID', 'NO_CONT', 'STATUS_CONT'])
             ->where('NO_CONT', $noCont)
@@ -213,7 +213,7 @@ class InspectionOutServices
          * Legacy cek_tspk2 mengambil t_spk berdasarkan ID
          * dari t_spk_cont.
          */
-        $spk = $this->normalizeRow(DB::connection('prod_new')
+        $spk = $this->normalizeRow(DB::connection('prod')
             ->table('t_spk')
             ->select(['ID', 'NO_SPK'])
             ->where('ID', $spkCont->ID)

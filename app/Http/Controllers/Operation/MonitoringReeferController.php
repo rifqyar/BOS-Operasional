@@ -7,6 +7,7 @@ use App\Http\Traits\LogTraits;
 use App\Services\MonitoringReeferServices;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Facades\Validator;
 use Throwable;
 
@@ -239,6 +240,12 @@ class MonitoringReeferController extends Controller
             'temperature' => ['required', 'numeric'],
             'note'        => ['nullable', 'string', 'max:1000'],
             'w_plugin'    => ['nullable'],
+            'image'       => ['required', 'image', 'mimes:jpg,jpeg,png,webp', 'max:5120'],
+        ], [
+            'image.required' => 'Foto container/temperatur wajib diambil.',
+            'image.image'    => 'File yang diunggah harus berupa gambar.',
+            'image.mimes'    => 'Format gambar harus JPG, JPEG, PNG, atau WEBP.',
+            'image.max'      => 'Ukuran gambar maksimal 5 MB.',
         ]);
 
         if ($validator->fails()) {
@@ -296,13 +303,25 @@ class MonitoringReeferController extends Controller
             ], 401);
         }
 
+        $imagePath = null;
+
         try {
+            $imagePath = $request->file('image')->store(
+                'monitoring-reefer/' . now()->format('Y/m'),
+                'public'
+            );
+
+            if ($imagePath === false) {
+                throw new \RuntimeException('Gagal menyimpan file gambar ke storage.');
+            }
+
             $result = $this->service->storeMonitoring(
                 [
                     'no_cont'     => $noCont,
                     'temperature' => $validated['temperature'],
                     'w_plugin'    => $validated['w_plugin'] ?? null,
                     'note'        => $validated['note'] ?? null,
+                    'image_path'  => $imagePath,
                 ],
                 $username
             );
@@ -314,6 +333,7 @@ class MonitoringReeferController extends Controller
                     'action'      => 'store',
                     'no_cont'     => $noCont,
                     'temperature' => $validated['temperature'],
+                    'image_path'  => $imagePath,
                     'operator'    => $username,
                     'status'      => true,
                     'data'        => $result,
@@ -328,6 +348,10 @@ class MonitoringReeferController extends Controller
                 'data'    => $result,
             ]);
         } catch (\InvalidArgumentException $e) {
+            if ($imagePath) {
+                Storage::disk('public')->delete($imagePath);
+            }
+
             $this->logError(
                 $this->logChannel,
                 'Monitoring Reefer ditolak oleh validasi bisnis.',
@@ -348,6 +372,9 @@ class MonitoringReeferController extends Controller
                 'data'    => null,
             ], 422);
         } catch (Throwable $e) {
+            if ($imagePath) {
+                Storage::disk('public')->delete($imagePath);
+            }
             $this->logError(
                 $this->logChannel,
                 'Monitoring Reefer gagal disimpan.',

@@ -31,7 +31,8 @@ class Login extends Component
 
         $this->ensureIsNotRateLimited();
 
-        $record = DB::table('reff_user')
+        $record = DB::connection('prod')
+            ->table('reff_user')
             ->where('USER_NAME', $this->username)
             ->where('PASS', md5($this->password))
             ->where('STATUS', 'ACTIVE')
@@ -49,8 +50,9 @@ class Login extends Component
 
         Auth::login($user, $this->remember);
 
-        DB::table('reff_user')
-            ->where('ID', $record->id)
+        DB::connection('prod')
+            ->table('reff_user')
+            ->where('ID', $record->ID ?? $record->id)
             ->update(['LAST_LOGIN' => now()]);
 
         RateLimiter::clear($this->throttleKey());

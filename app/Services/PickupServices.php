@@ -8,13 +8,15 @@ class PickupServices
 {
     public function getTrucks()
     {
-        return DB::connection('prod_new')->select(
-            "SELECT
-                NO_TRUCK AS no_truck,
-                NO_PLAT AS no_plat,
-                NM_PEMILIK AS nm_pemilik
-             FROM reff_truck"
-        );
+        return DB::connection('prod')
+            ->table('reff_truck')
+            ->select([
+                'NO_TRUCK as no_truck',
+                'NO_PLAT as no_plat',
+                'NM_PEMILIK as nm_pemilik',
+            ])
+            ->get()
+            ->all();
     }
 
     public function getDetailCont(string $noContainer, ?string $noTruck = null, ?string $noSpk = null)
@@ -26,7 +28,7 @@ class PickupServices
             $bindings[] = $noSpk;
         }
 
-        $data = DB::connection('prod_new')->selectOne(
+        $data = DB::connection('prod')->selectOne(
             "SELECT
                 A.ID,
                 A.NO_DOK,

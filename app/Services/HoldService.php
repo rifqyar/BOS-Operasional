@@ -16,7 +16,7 @@ class HoldService
     public function searchHold(string $keyword)
     {
         return collect(
-            $this->normalizeRows(DB::connection('prod_new')->select(
+            $this->normalizeRows(DB::connection('prod')->select(
                 "SELECT
                     d.ID,
                     d.NO_SPK,
@@ -48,7 +48,7 @@ class HoldService
     public function searchRelease(string $keyword)
     {
         return collect(
-            $this->normalizeRows(DB::connection('prod_new')->select(
+            $this->normalizeRows(DB::connection('prod')->select(
                 "SELECT
                     d.ID,
                     d.NO_SPK,
@@ -87,7 +87,7 @@ class HoldService
     {
         $perPage = min(max($perPage, 1), 50);
 
-        $paginator = DB::connection('prod_new')
+        $paginator = DB::connection('prod')
             ->table('t_spk as d')
             ->join(
                 't_spk_cont as c',
@@ -159,7 +159,7 @@ class HoldService
         /*
          * Validasi/read dari prod_new.
          */
-        $legacyRow = DB::connection('prod_new')
+        $legacyRow = DB::connection('prod')
             ->table('t_spk_cont')
             ->select([
                 'ID',
@@ -196,7 +196,7 @@ class HoldService
         /*
          * Update ke prod_new.
          */
-        $connection = DB::connection('prod_new');
+        $connection = DB::connection('prod');
 
         $connection->beginTransaction();
 
@@ -252,7 +252,7 @@ class HoldService
          * Validasi/read container dari prod_new.
          * Ambil NO_SPK dari database jika tidak dikirim frontend.
          */
-        $legacyRow = DB::connection('prod_new')
+        $legacyRow = DB::connection('prod')
             ->table('t_spk as d')
             ->join(
                 't_spk_cont as c',
@@ -298,7 +298,7 @@ class HoldService
         /*
          * Update ke prod_new.
          */
-        $connection = DB::connection('prod_new');
+        $connection = DB::connection('prod');
 
         $connection->beginTransaction();
 

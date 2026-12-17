@@ -53,11 +53,11 @@ trait SendNPCTTraits
         $response = curl_exec($curl);
         curl_close($curl);
 
-        $json      = simplexml_load_string($response);
+        $json      = is_string($response) && $response !== '' ? @simplexml_load_string($response) : false;
         $rawrespon = json_encode($response);
 
         // Logging menggunakan DB Builder Laravel
-        DB::table('log_integrasi_behandle')->insert([
+        DB::connection('prod')->table('log_integrasi_behandle')->insert([
             'type'         => 'message2a',
             'no_cont'      => $nocont,
             'raw_request'  => $addXML,
@@ -173,11 +173,11 @@ trait SendNPCTTraits
         $response = curl_exec($curl);
         curl_close($curl);
 
-        $json      = simplexml_load_string($response);
+        $json      = is_string($response) && $response !== '' ? @simplexml_load_string($response) : false;
         $rawrespon = json_encode($response);
 
         // Logging menggunakan DB Builder Laravel
-        DB::table('log_integrasi_behandle')->insert([
+        DB::connection('prod')->table('log_integrasi_behandle')->insert([
             'type'         => 'message2b',
             'no_cont'      => $ContainerId,
             'raw_request'  => $addXML,

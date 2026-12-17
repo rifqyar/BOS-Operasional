@@ -13,7 +13,7 @@ class BehandleInServices
     use LogTraits;
     public function getDataContainer(string $no_cont)
     {
-        $data = DB::connection('prod_new')->selectOne(
+        $data = DB::connection('prod')->selectOne(
             "SELECT
                     b.*,
 	                a.NO_SPK,
@@ -68,19 +68,19 @@ class BehandleInServices
 
     public function getJobActivity()
     {
-        $data = DB::connection('prod_new')->select("SELECT * FROM m_job_activity");
+        $data = DB::connection('prod')->select("SELECT * FROM m_job_activity");
         return $data;
     }
 
     public function getAlat()
     {
-        $data = DB::connection('prod_new')->select("SELECT * FROM t_reff_alat");
+        $data = DB::connection('prod')->select("SELECT * FROM t_reff_alat");
         return $data;
     }
 
     public function getOperator()
     {
-        $rows = DB::connection('prod_new')->select(
+        $rows = DB::connection('prod')->select(
             "SELECT * FROM reff_user WHERE KD_GROUP LIKE '%OPR%'"
         );
 
@@ -96,29 +96,28 @@ class BehandleInServices
 
     public function getTruck(string $id_flat)
     {
-        $data = DB::connection('prod_new')->select("SELECT NO_TRUCK from reff_truck where NOT NO_TRUCK = ?", [$id_flat]);
+        $data = DB::connection('prod')->select("SELECT NO_TRUCK from reff_truck where NOT NO_TRUCK = ?", [$id_flat]);
         return $data;
     }
 
     public function getCondition()
     {
-        $data = DB::connection('prod_new')->select("SELECT ID,KONDISI from REFF_KONDISI");
+        $data = DB::connection('prod')->select("SELECT ID,KONDISI from reff_kondisi");
         return $data;
     }
 
     public function setBehandleIn(array $data)
     {
-        $dbLegacy = DB::connection('prod');
-        $dbNew = DB::connection('prod_new');
+        $dbNew = DB::connection('prod');
 
         $dataSPK = $data['spk'] ?? null;
         $user = Auth::user()?->username ?? Auth::user()?->user_name ?? 'SYSTEM';
 
         $dbNew->beginTransaction();
         try {
-            // Percepatan, Save ke LOG_PERGERAKAN_KONTAINER
+            // Percepatan, Save ke log_pergerakan_kontainer
             $dbNew->insert(
-                "INSERT INTO LOG_PERGERAKAN_KONTAINER (NO_CONT, NO_SPK, ACTIVITY)
+                "INSERT INTO log_pergerakan_kontainer (NO_CONT, NO_SPK, ACTIVITY)
                 VALUES (?, ?, ?)",
                 [
                     $data['no_cont'],
@@ -127,7 +126,7 @@ class BehandleInServices
                 ]
             );
 
-            // Insert data behandle in ke table t_op_behandle_in
+            // Insert data behandle in ke table t_op_behandlein
             $dataBehandleIn = [
                 'NO_SPK'         => $dataSPK->NO_SPK ?? null,
                 'OPERATOR'         => $user,
@@ -139,7 +138,7 @@ class BehandleInServices
                 'ISO_CODE'         => $data['iso_code'] ?? null,
                 'W_BEHANDLE'     => date('Y-m-d H:i:s'),
             ];
-            $insertBehandleIn = $dbNew->table('T_OP_BEHANDLEIN')->insert($dataBehandleIn);
+            $insertBehandleIn = $dbNew->table('t_op_behandlein')->insert($dataBehandleIn);
 
             // Update SPK dan SPK_CONT di table legacy (prod) untuk menandai container sudah di behandle in
             $execUpdate = $this->prosesUpdateData($data);
@@ -184,7 +183,7 @@ class BehandleInServices
 
     private function prosesUpdateData(array $data)
     {
-        $dbLegacy = DB::connection('prod_new');
+        $dbLegacy = DB::connection('prod');
         $dbLegacy->beginTransaction();
 
         $dataSPK = $data['spk'] ?? null;

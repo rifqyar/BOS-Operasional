@@ -17,7 +17,7 @@ class MarshallingCicService
      */
     protected function readDb()
     {
-        return DB::connection('prod_new');
+        return DB::connection('prod');
     }
 
     /**

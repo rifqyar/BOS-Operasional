@@ -12,12 +12,12 @@ class OnChassisServices
     {
         $keyword = strtoupper(trim($keyword));
 
-        return $this->normalizeRows(DB::connection('prod_new')->table('t_op_delivery')
+        return $this->normalizeRows(DB::connection('prod')->table('t_op_delivery')
             ->select([
                 'ID', 'NO_CONT', 'NO_SPK', 'UKR_CONT', 'NO_TRUCK',
                 'LOKASI', 'TIER', 'WK_TRUCKIN', 'WK_CHASSIS',
             ])
-            ->whereRaw('UPPER("NO_CONT") LIKE ?', ['%'.$keyword.'%'])
+            ->whereRaw('UPPER(NO_CONT) LIKE ?', ['%'.$keyword.'%'])
             ->whereNotNull('WK_TRUCKIN')
             ->whereNull('WK_CHASSIS')
             ->orderByDesc('ID')
@@ -45,7 +45,7 @@ class OnChassisServices
     /** Available Truck In records for the legacy On Chassis list. */
     public function getAvailableContainers(): array
     {
-        return $this->normalizeRows(DB::connection('prod_new')->table('t_op_delivery')
+        return $this->normalizeRows(DB::connection('prod')->table('t_op_delivery')
             ->select([
                 'ID', 'NO_CONT', 'NO_SPK', 'UKR_CONT', 'NO_TRUCK',
                 'LOKASI', 'TIER', 'WK_TRUCKIN', 'WK_CHASSIS',
@@ -63,7 +63,7 @@ class OnChassisServices
      */
     public function getContainerForProcess(string $noContainer, ?string $noSpk = null): array
     {
-        $db = DB::connection('prod_new');
+        $db = DB::connection('prod');
         $noContainer = strtoupper(trim($noContainer));
 
         $delivery = $this->normalizeRow($db->table('t_op_delivery')
