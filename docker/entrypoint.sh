@@ -15,5 +15,6 @@ if [ ! -L /var/www/html/public/storage ]; then
     php artisan storage:link || true
 fi
 
+rm -f /run/nginx/nginx.pid /tmp/nginx.pid
 php-fpm -D
-exec nginx -g 'pid /tmp/nginx.pid; daemon off;'
+exec nginx -g 'pid /run/nginx/nginx.pid; daemon off;'
